@@ -117,7 +117,7 @@ const Review = () => {
             <div className="flex justify-between items-center max-w-6xl mx-auto mb-8 py-2">
                 
                 
-                <h2 className="text-4xl font-extrabold text-gray-900 text-left flex-grow">
+                <h2 className="text-4xl font-extrabold text-gray-900 text-left grow">
                     ✍️ Movie Review Submission
                 </h2>
                 
