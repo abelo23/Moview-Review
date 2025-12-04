@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import axios from 'axios';
-import Movie from './Movie';
-import { useNavigate } from 'react-router-dom'; 
+import Movie from './Movie'; // Individual movie component
+import { API_URL } from '../../utils/constants';
 
 const Movies = () => {
   const [movies, setMovies] = useState([]);
@@ -9,37 +9,25 @@ const Movies = () => {
   const [error, setError] = useState(null);
   const [newMovie, setNewMovie] = useState({ title: '', releaseYear: '' });
   const [showMovieForm, setShowMovieForm] = useState(false);
-  const navigate = useNavigate(); 
+  
+  // Prevent multiple fetches
+  const isFetching = useRef(false);
 
-  const getToken = () => {
+  const getToken = useCallback(() => {
     return localStorage.getItem('token');
-  };
+  }, []);
 
-  const isAuthenticated = () => {
+  const isAuthenticated = useCallback(() => {
     return !!getToken();
-  };
+  }, [getToken]);
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    alert('Logged out successfully!');
-    navigate('/login'); 
-  };
-
+  // Setup axios interceptor ONCE
   useEffect(() => {
     const interceptor = axios.interceptors.request.use(
       (config) => {
         const token = getToken();
-        console.log('🔄 Axios Interceptor - Adding token to request:', {
-          url: config.url,
-          hasToken: !!token,
-          method: config.method
-        });
-        
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
-          console.log('✅ Token added to headers');
-        } else {
-          console.log('❌ No token available to add');
         }
         return config;
       },
@@ -51,27 +39,33 @@ const Movies = () => {
     return () => {
       axios.interceptors.request.eject(interceptor);
     };
-  }, []);
+  }, [getToken]);
 
-  useEffect(() => {
-    fetchMovies();
-  }, []);
-
-  const fetchMovies = async () => {
+  // Fetch movies - memoized
+  const fetchMovies = useCallback(async () => {
+    if (isFetching.current) return;
+    
+    isFetching.current = true;
     try {
       setLoading(true);
-      const response = await axios.get(`http://localhost:5000/api/movies`);
-      console.log('API Response:', response.data);
-      setMovies(response.data.movies || response.data); 
-    } catch (error) {
-      console.error('Error fetching movies:', error);
+      const response = await axios.get(`${API_URL}/movies`);
+      setMovies(response.data.movies || response.data);
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching movies:', err);
       setError('Failed to fetch movies. Please try again later.');
     } finally {
       setLoading(false);
+      isFetching.current = false;
     }
-  };
+  }, []);
 
-  const handleCreateMovie = async (e) => {
+  // Initial fetch - runs once
+  useEffect(() => {
+    fetchMovies();
+  }, [fetchMovies]);
+
+  const handleCreateMovie = useCallback(async (e) => {
     e.preventDefault();
     
     if (!isAuthenticated()) {
@@ -80,172 +74,84 @@ const Movies = () => {
     }
 
     try {
-      const response = await axios.post(
-        `http://localhost:5000/api/movies`,
-        newMovie
-      );
-
-      console.log('Movie created:', response.data);
+      const response = await axios.post(`${API_URL}/movies`, newMovie);
       
-      setMovies(prevMovies => [response.data, ...prevMovies]);
-      
-      
+      // Optimistic update
+      setMovies(prev => [response.data, ...prev]);
       setNewMovie({ title: '', releaseYear: '' });
       setShowMovieForm(false);
-      
       alert('Movie added successfully!');
-    } catch (error) {
-      console.error('Error creating movie:', error);
-      if (error.response?.status === 401) {
+    } catch (err) {
+      console.error('Error creating movie:', err);
+      if (err.response?.status === 401) {
         alert('Session expired. Please login again.');
         localStorage.removeItem('token');
-        navigate('/login'); 
       } else {
         alert('Failed to create movie. Please try again.');
       }
     }
-  };
+  }, [newMovie, isAuthenticated]);
 
-  const handleAddReview = async (movieId, reviewData) => {
+  const handleAddReview = useCallback(async (movieId, reviewData) => {
     if (!isAuthenticated()) {
       alert('Please login to add a review');
       return;
     }
 
     try {
-      const token = getToken();
-      console.log('🔐 CURRENT TOKEN:', token);
-      console.log('📝 Review Data:', reviewData);
-      console.log('🎬 Movie ID:', movieId);
-      console.log('📦 Full payload to be sent:', {
+      await axios.post(`${API_URL}/reviews`, {
         ...reviewData,
         movieId: movieId
       });
 
-      const response = await axios.post(
-        'http://localhost:5000/api/reviews',
-        {
-          ...reviewData,
-          movieId: movieId
-        }
-      );
-
-      console.log('✅ Review created:', response.data);
-      
-      fetchMovies();
-      
+      // Refresh movies to show new review
+      await fetchMovies();
       alert('Review added successfully!');
-      return response.data;
-    } catch (error) {
-      console.error('❌ Error creating review:', error);
+    } catch (err) {
+      console.error('Error creating review:', err);
       
-      
-      if (error.response?.status === 400) {
-        console.log('🔍 400 Bad Request Details:', {
-          validationErrors: error.response.data?.errors,
-          message: error.response.data?.message,
-          fullResponse: error.response.data
-        });
-        
-        
-        if (error.response.data?.errors) {
-          const errorMessages = error.response.data.errors.map(err => err.msg).join(', ');
+      if (err.response?.status === 400) {
+        if (err.response.data?.errors) {
+          const errorMessages = err.response.data.errors.map(err => err.msg).join(', ');
           alert(`Validation errors: ${errorMessages}`);
-        } else if (error.response.data?.message) {
-          alert(`Error: ${error.response.data.message}`);
-        } else {
-          alert('Please check your review data and try again.');
+        } else if (err.response.data?.message) {
+          alert(`Error: ${err.response.data.message}`);
         }
-      } else if (error.response?.status === 401) {
-        console.log('🔐 401 Details:', error.response.data);
+      } else if (err.response?.status === 401) {
         alert('Session expired. Please login again.');
         localStorage.removeItem('token');
-        navigate('/login'); 
       } else {
         alert('Failed to add review. Please try again.');
       }
-      throw error;
     }
-  };
+  }, [isAuthenticated, fetchMovies]);
 
-  if (loading) {
-    return <div className="flex justify-center items-center h-64">
-      <div className="text-lg">Loading movies...</div>
-    </div>;
+  const handleInputChange = useCallback((e) => {
+    const { name, value } = e.target;
+    setNewMovie(prev => ({
+      ...prev,
+      [name]: name === 'releaseYear' ? parseInt(value) || '' : value
+    }));
+  }, []);
+
+  if (loading && movies.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="text-lg">Loading movies...</div>
+      </div>
+    );
   }
 
-  if (error) {
-    return <div className="text-red-500 text-center p-4">{error}</div>;
-  }
-
-  if (!Array.isArray(movies) || movies.length === 0) {
+  if (error && movies.length === 0) {
     return (
       <div className="p-4">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-2xl font-semibold">Movies List</h2>
-          <div className="flex gap-2">
-            {isAuthenticated() && (
-              <button
-                onClick={() => setShowMovieForm(true)}
-                className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
-              >
-                Add Movie
-              </button>
-            )}
-            {isAuthenticated() && (
-              <button
-                onClick={handleLogout}
-                className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
-              >
-                Logout
-              </button>
-            )}
-          </div>
-        </div>
-        
-        {showMovieForm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">
-            <div className="bg-white p-6 rounded-lg w-full max-w-md">
-              <h3 className="text-xl font-semibold mb-4">Add New Movie</h3>
-              <form onSubmit={handleCreateMovie}>
-                <input
-                  type="text"
-                  placeholder="Movie Title"
-                  value={newMovie.title}
-                  onChange={(e) => setNewMovie({...newMovie, title: e.target.value})}
-                  className="w-full p-2 border rounded mb-3"
-                  required
-                />
-                <input
-                  type="number"
-                  placeholder="Release Year"
-                  value={newMovie.releaseYear}
-                  onChange={(e) => setNewMovie({...newMovie, releaseYear: e.target.value})}
-                  className="w-full p-2 border rounded mb-3"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600"
-                  >
-                    Add Movie
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowMovieForm(false)}
-                    className="bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-        
-        <div className="text-center text-gray-500">
-          No movies found. {isAuthenticated() && 'Be the first to add a movie!'}
-        </div>
+        <div className="text-red-500 text-center p-4">{error}</div>
+        <button
+          onClick={fetchMovies}
+          className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 mx-auto block"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -254,59 +160,67 @@ const Movies = () => {
     <div className="p-4">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-semibold">Movies List</h2>
-        <div className="flex gap-2">
-          {isAuthenticated() && (
-            <button
-              onClick={() => setShowMovieForm(true)}
-              className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
-            >
-              Add Movie
-            </button>
-          )}
-          {isAuthenticated() && (
-            <button
-              onClick={handleLogout}
-              className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
-            >
-              Logout
-            </button>
-          )}
-        </div>
+        {isAuthenticated() && (
+          <button
+            onClick={() => setShowMovieForm(true)}
+            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition-colors"
+          >
+            Add Movie
+          </button>
+        )}
       </div>
 
+      {/* Add Movie Modal */}
       {showMovieForm && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
           <div className="bg-white p-6 rounded-lg w-full max-w-md">
-            <h3 className="text-xl font-semibold mb-4">Add New Movie</h3>
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-xl font-semibold">Add New Movie</h3>
+              <button
+                onClick={() => setShowMovieForm(false)}
+                className="text-gray-500 hover:text-gray-700"
+              >
+                ✕
+              </button>
+            </div>
+            
             <form onSubmit={handleCreateMovie}>
-              <input
-                type="text"
-                placeholder="Movie Title"
-                value={newMovie.title}
-                onChange={(e) => setNewMovie({...newMovie, title: e.target.value})}
-                className="w-full p-2 border rounded mb-3"
-                required
-              />
-              <input
-                type="number"
-                placeholder="Release Year"
-                value={newMovie.releaseYear}
-                onChange={(e) => setNewMovie({...newMovie, releaseYear: e.target.value})}
-                className="w-full p-2 border rounded mb-3"
-                min="1888"
-                max={new Date().getFullYear() + 5}
-              />
+              <div className="mb-4">
+                <input
+                  type="text"
+                  name="title"
+                  placeholder="Movie Title"
+                  value={newMovie.title}
+                  onChange={handleInputChange}
+                  className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                />
+              </div>
+              
+              <div className="mb-6">
+                <input
+                  type="number"
+                  name="releaseYear"
+                  placeholder="Release Year"
+                  value={newMovie.releaseYear}
+                  onChange={handleInputChange}
+                  className="w-full p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  min="1888"
+                  max={new Date().getFullYear() + 5}
+                />
+              </div>
+              
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600"
+                  className="flex-1 bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 transition-colors"
                 >
                   Add Movie
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowMovieForm(false)}
-                  className="bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600"
+                  className="flex-1 bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600 transition-colors"
                 >
                   Cancel
                 </button>
@@ -316,16 +230,31 @@ const Movies = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {movies.map((movie) => (
-          <Movie 
-            key={movie.id} 
-            movie={movie} 
-            onAddReview={handleAddReview}
-            isAuthenticated={isAuthenticated()}
-          />
-        ))}
-      </div>
+      {/* Movies Grid */}
+      {movies.length === 0 ? (
+        <div className="text-center text-gray-500 py-8">
+          <p className="mb-4">No movies found.</p>
+          {isAuthenticated() && (
+            <button
+              onClick={() => setShowMovieForm(true)}
+              className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
+            >
+              Be the first to add a movie!
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {movies.map((movie) => (
+            <Movie 
+              key={movie.id} 
+              movie={movie} 
+              onAddReview={handleAddReview}
+              isAuthenticated={isAuthenticated()}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 };

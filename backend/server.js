@@ -47,6 +47,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/movies', movieRoutes);
 app.use('/api/reviews', reviewRoutes);
 
+app.use('/api/test', (req, res) => {
+  res.json({ message: 'Test route is working!' });
+});
 app.get('/', (req, res) => {
   res.json({ 
     message: 'Welcome to the Movie API!',
