@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { API_URL } from '../../utils/constants';
-
 const Login = ({ onLoginSuccess }) => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const navigate = useNavigate();
+    const [loading, setLoading] = useState(false);
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -15,16 +15,18 @@ const Login = ({ onLoginSuccess }) => {
 
         try {
             console.log('🚀 Attempting login...');
+            setLoading(true);
             
             const response = await axios.post(`${API_URL}/auth/login`, { email, password });
             
             console.log('✅ Login API Response:', response.data);
             
             const token = response.data.token;
-            
+            setLoading(false);
             console.log('🔐 TOKEN RECEIVED:', token);
             
             if (!token) {
+                setLoading(false);
                 console.error('❌ NO TOKEN RECEIVED FROM SERVER');
                 setError('Login failed: No token received from server');
                 return;
@@ -43,6 +45,7 @@ const Login = ({ onLoginSuccess }) => {
             navigate('/movies'); 
             
         } catch (error) {
+            setLoading(false);
             console.error('❌ Login failed:', error);
             
             const errorMsg = 
@@ -91,7 +94,8 @@ const Login = ({ onLoginSuccess }) => {
                     type="submit" 
                     className="w-full py-2 px-4 bg-indigo-600 text-white font-semibold rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition duration-150"
                 >
-                    Sign In
+                    
+                    {loading ? <span >Signing In ...</span>: <span>Sign In 🔐</span>}
                 </button>
             </form>
 

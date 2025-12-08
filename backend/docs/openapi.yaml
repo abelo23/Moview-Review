@@ -1,0 +1,606 @@
+openapi: 3.0.0
+info:
+  title: Movie API
+  description: A comprehensive movie review and management API with JWT authentication
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@movieapi.com
+
+servers:
+  - url: http://localhost:5000/api
+    description: Development server
+  - url: https://your-production-url.com/api
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User registration, login, and profile
+  - name: Movies
+    description: Movie management and retrieval
+  - name: Reviews
+    description: Movie reviews management
+  - name: Genres
+    description: Movie genres operations
+
+paths:
+  # ========== AUTHENTICATION ROUTES ==========
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a new user
+      description: Creates a new user account and returns a JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, password]
+              properties:
+                username:
+                  type: string
+                  example: john_doe
+                email:
+                  type: string
+                  format: email
+                  example: john@example.com
+                password:
+                  type: string
+                  format: password
+                  minLength: 6
+                  example: password123
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Validation failed or user already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login user
+      description: Authenticates user and returns a JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: john@example.com
+                password:
+                  type: string
+                  format: password
+                  example: password123
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user profile
+      description: Returns the profile of the currently authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: User not found
+        '500':
+          description: Server error
+
+  # ========== MOVIE ROUTES ==========
+  /movies:
+    get:
+      tags: [Movies]
+      summary: Get all movies
+      description: Retrieve movies with optional filtering, searching, and sorting
+      parameters:
+        - name: search
+          in: query
+          description: Search term for title or description
+          schema:
+            type: string
+        - name: genre
+          in: query
+          description: Filter by genre
+          schema:
+            type: string
+        - name: year
+          in: query
+          description: Filter by release year
+          schema:
+            type: integer
+        - name: sortBy
+          in: query
+          description: Field to sort by (title, releaseYear, createdAt, rating)
+          schema:
+            type: string
+            enum: [title, releaseYear, createdAt, rating]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          description: Sort order (ASC or DESC)
+          schema:
+            type: string
+            enum: [ASC, DESC]
+            default: DESC
+      responses:
+        '200':
+          description: List of movies retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  movies:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MovieWithRating'
+                  total:
+                    type: integer
+                  filters:
+                    type: object
+                    properties:
+                      search:
+                        type: string
+                      genre:
+                        type: string
+                      year:
+                        type: string
+        '500':
+          description: Server error
+
+    post:
+      tags: [Movies]
+      summary: Create a new movie
+      description: Create a new movie entry (requires authentication)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  example: Inception
+                releaseYear:
+                  type: integer
+                  minimum: 1888
+                  maximum: 2028
+                  example: 2010
+                imageUrl:
+                  type: string
+                  format: uri
+                  example: https://example.com/poster.jpg
+                imageAlt:
+                  type: string
+                  example: Inception movie poster
+                description:
+                  type: string
+                  example: A mind-bending thriller about dream sharing
+                genre:
+                  type: string
+                  example: Sci-Fi
+      responses:
+        '201':
+          description: Movie created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movie'
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          description: Server error
+
+  /movies/search:
+    get:
+      tags: [Movies]
+      summary: Search movies
+      description: Search movies by title, description, or genre
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Search query (minimum 2 characters)
+          schema:
+            type: string
+            minLength: 2
+        - name: limit
+          in: query
+          description: Maximum number of results
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MovieWithRating'
+                  total:
+                    type: integer
+                  query:
+                    type: string
+        '400':
+          description: Invalid search query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Server error
+
+  /movies/genres:
+    get:
+      tags: [Genres]
+      summary: Get all movie genres
+      description: Retrieve a list of all unique movie genres
+      responses:
+        '200':
+          description: List of genres
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  genres:
+                    type: array
+                    items:
+                      type: string
+                    example: ["Action", "Sci-Fi", "Drama", "Comedy"]
+        '500':
+          description: Server error
+
+  /movies/{id}:
+    get:
+      tags: [Movies]
+      summary: Get movie by ID
+      description: Retrieve a specific movie by its ID with all reviews
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Movie ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Movie details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovieWithRating'
+        '404':
+          description: Movie not found
+        '500':
+          description: Server error
+
+  # ========== REVIEW ROUTES ==========
+  /reviews:
+    get:
+      tags: [Reviews]
+      summary: Get all reviews
+      description: Retrieve all reviews with user and movie details
+      responses:
+        '200':
+          description: List of reviews
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReviewWithDetails'
+        '500':
+          description: Server error
+
+    post:
+      tags: [Reviews]
+      summary: Create a new review
+      description: Create a review for a movie (requires authentication)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content, rating, movieId]
+              properties:
+                content:
+                  type: string
+                  minLength: 10
+                  example: Amazing movie with great visuals!
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  example: 5
+                movieId:
+                  type: integer
+                  example: 1
+      responses:
+        '201':
+          description: Review created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewWithDetails'
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Movie not found
+        '500':
+          description: Server error
+
+  /reviews/{id}:
+    delete:
+      tags: [Reviews]
+      summary: Delete a review
+      description: Delete a review (only allowed by review owner)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Review ID
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Review deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Review not found
+        '500':
+          description: Server error
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Enter JWT token in the format: Bearer <token>
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        username:
+          type: string
+          example: john_doe
+        email:
+          type: string
+          format: email
+          example: john@example.com
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Movie:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        title:
+          type: string
+          example: Inception
+        releaseYear:
+          type: integer
+          example: 2010
+        isReviewed:
+          type: boolean
+          example: true
+        imageUrl:
+          type: string
+          example: https://example.com/poster.jpg
+        imageAlt:
+          type: string
+          example: Inception movie poster
+        description:
+          type: string
+          example: A mind-bending thriller about dream sharing
+        genre:
+          type: string
+          example: Sci-Fi
+        userId:
+          type: integer
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    MovieWithRating:
+      allOf:
+        - $ref: '#/components/schemas/Movie'
+        - type: object
+          properties:
+            averageRating:
+              type: number
+              format: float
+              nullable: true
+              example: 4.5
+            reviewCount:
+              type: integer
+              example: 10
+            creator:
+              $ref: '#/components/schemas/User'
+            reviews:
+              type: array
+              items:
+                $ref: '#/components/schemas/ReviewWithDetails'
+
+    Review:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        content:
+          type: string
+          example: Amazing movie with great visuals!
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 5
+        userId:
+          type: integer
+          example: 1
+        movieId:
+          type: integer
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ReviewWithDetails:
+      allOf:
+        - $ref: '#/components/schemas/Review'
+        - type: object
+          properties:
+            reviewer:
+              $ref: '#/components/schemas/User'
+            movieReviewed:
+              $ref: '#/components/schemas/Movie'
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: JWT token for authenticated requests
+        user:
+          $ref: '#/components/schemas/User'
+        msg:
+          type: string
+          example: User registered successfully
+
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Error message description
+        errors:
+          type: array
+          items:
+            type: object
+          nullable: true
+
+  responses:
+    Unauthorized:
+      description: Unauthorized - Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            noToken:
+              value:
+                message: Access denied. No token provided.
+            invalidToken:
+              value:
+                message: Invalid token.
+            expiredToken:
+              value:
+                message: Token expired.
+
+    Forbidden:
+      description: Forbidden - Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Not authorized to delete this review
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Movie not found
+
+security:
+  - bearerAuth: []

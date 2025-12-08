@@ -3,14 +3,18 @@ const cors = require('cors');
 require('dotenv').config();
 const { Sequelize } = require('sequelize');
 
+
 const logger = require('./middleware/logger');
 const authRoutes = require('./routes/auth');
 const movieRoutes = require('./routes/movies');
 const reviewRoutes = require('./routes/review');
-const { specs, swaggerUi } = require('./swagger');
+const swaggerUi = require('swagger-ui-express');
+const YAML = require('yamljs');
+const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const swaggerDocument = YAML.load(path.join(__dirname, 'docs', 'openapi.yaml'));
 
 // Render PostgreSQL connection
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
@@ -42,7 +46,9 @@ app.use(cors());
 app.use(express.json());
 app.use(logger);
 
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs));
+
+
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 app.use('/api/auth', authRoutes);
 app.use('/api/movies', movieRoutes);
 app.use('/api/reviews', reviewRoutes);
